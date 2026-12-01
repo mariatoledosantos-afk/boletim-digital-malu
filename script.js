@@ -9,6 +9,11 @@ const CONFIG_ALUNO = {
 let pinSessao = "";
 let modoEdicao = false;
 
+// Instâncias dos gráficos (camada exclusiva de visualização)
+let graficoMedias = null;
+let graficoEvolucao = null;
+let graficoFaltas = null;
+
 // Dados fictícios padronizados do 9º Ano (usados caso não existam dados salvos na API)
 let dadosBoletim = [
   { disciplina: "Língua Portuguesa", tri1: 78, tri2: "8,2", tri3: 8.6, faltas: [2, 2, 1] },
@@ -444,6 +449,278 @@ function renderizarBoletim() {
   document.getElementById("card-bom-desempenho").textContent = qtdBomDesempenho;
   document.getElementById("card-atencao").textContent = qtdAtencao;
   document.getElementById("card-frequencia").textContent = FREQUENCIA_DEMONSTRATIVA;
+
+  // Atualiza a camada visual de gráficos somente após finalizar tabela e cards
+  atualizarGraficos();
+}
+
+// =========================================================================
+// CAMADA DE VISUALIZAÇÃO — GRÁFICOS (SOMENTE LEITURA DO ESTADO dadosBoletim)
+// =========================================================================
+
+// Gráfico 1: Média por disciplina (barras horizontais)
+function atualizarGraficoMedias() {
+  const canvas = document.getElementById("graficoMediasDisciplinas");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  if (graficoMedias) {
+    graficoMedias.destroy();
+  }
+
+  const copiaLeitura = dadosBoletim.map((item) => {
+    const n1 = normalizarNota(item.tri1);
+    const n2 = normalizarNota(item.tri2);
+    const n3 = normalizarNota(item.tri3);
+    const validas = [n1, n2, n3].filter((n) => n !== null);
+    const media = validas.length > 0
+      ? validas.reduce((acc, v) => acc + v, 0) / validas.length
+      : null;
+
+    return {
+      disciplina: item.disciplina,
+      media: media
+    };
+  });
+
+  const labels = copiaLeitura.map((d) => {
+    return d.disciplina.length > 22 ? d.disciplina.slice(0, 20) + "…" : d.disciplina;
+  });
+  const nomesCompletos = copiaLeitura.map((d) => d.disciplina);
+  const valores = copiaLeitura.map((d) => d.media);
+  const coresBarras = valores.map((m) => {
+    if (m === null) return "#d1d5db";
+    return m >= 6.0 ? "#6b21a8" : "#b91c1c";
+  });
+
+  graficoMedias = new Chart(canvas.getContext("2d"), {
+    type: "bar",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Média",
+          data: valores,
+          backgroundColor: coresBarras,
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const idx = items[0].dataIndex;
+              return nomesCompletos[idx];
+            },
+            label: (ctx) => {
+              const val = ctx.parsed.x;
+              if (val === null || val === undefined) return "Sem nota";
+              return `${nomesCompletos[ctx.dataIndex]}: ${val.toFixed(1).replace(".", ",")}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          min: 0,
+          max: 10,
+          ticks: {
+            stepSize: 2,
+            color: "#374151",
+            font: { size: 11 }
+          },
+          grid: { color: "#e5e7eb" }
+        },
+        y: {
+          ticks: {
+            autoSkip: false,
+            color: "#374151",
+            font: { size: 10 }
+          },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+}
+
+// Gráfico 2: Evolução da média geral (linha por trimestre)
+function atualizarGraficoEvolucao() {
+  const canvas = document.getElementById("graficoEvolucaoTrimestres");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  if (graficoEvolucao) {
+    graficoEvolucao.destroy();
+  }
+
+  let soma1 = 0, qtd1 = 0;
+  let soma2 = 0, qtd2 = 0;
+  let soma3 = 0, qtd3 = 0;
+
+  dadosBoletim.forEach((item) => {
+    const n1 = normalizarNota(item.tri1);
+    const n2 = normalizarNota(item.tri2);
+    const n3 = normalizarNota(item.tri3);
+
+    if (n1 !== null) { soma1 += n1; qtd1++; }
+    if (n2 !== null) { soma2 += n2; qtd2++; }
+    if (n3 !== null) { soma3 += n3; qtd3++; }
+  });
+
+  const mediaTri1 = qtd1 > 0 ? soma1 / qtd1 : null;
+  const mediaTri2 = qtd2 > 0 ? soma2 / qtd2 : null;
+  const mediaTri3 = qtd3 > 0 ? soma3 / qtd3 : null;
+
+  graficoEvolucao = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: {
+      labels: ["1º Tri", "2º Tri", "3º Tri"],
+      datasets: [
+        {
+          label: "Média Geral",
+          data: [mediaTri1, mediaTri2, mediaTri3],
+          borderColor: "#6b21a8",
+          backgroundColor: "#ede9fe",
+          pointBackgroundColor: "#7e22ce",
+          pointRadius: 5,
+          pointHoverRadius: 7,
+          borderWidth: 3,
+          tension: 0.25,
+          fill: true,
+          spanGaps: false
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const val = ctx.parsed.y;
+              if (val === null || val === undefined) return "Sem notas no trimestre";
+              return `Média: ${val.toFixed(1).replace(".", ",")}`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          min: 0,
+          max: 10,
+          ticks: {
+            stepSize: 2,
+            color: "#374151"
+          },
+          grid: { color: "#e5e7eb" }
+        },
+        x: {
+          ticks: { color: "#374151" },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+}
+
+// Gráfico 3: Faltas por trimestre (barras verticais separadas)
+function atualizarGraficoFaltas() {
+  const canvas = document.getElementById("graficoFaltasTrimestres");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  if (graficoFaltas) {
+    graficoFaltas.destroy();
+  }
+
+  let faltasTri1 = 0;
+  let faltasTri2 = 0;
+  let faltasTri3 = 0;
+
+  dadosBoletim.forEach((item) => {
+    if (Array.isArray(item.faltas)) {
+      faltasTri1 += Number(item.faltas[0]) || 0;
+      faltasTri2 += Number(item.faltas[1]) || 0;
+      faltasTri3 += Number(item.faltas[2]) || 0;
+    }
+  });
+
+  // Cálculo interno exclusivo para avaliação visual de risco
+  const totalFaltas = faltasTri1 + faltasTri2 + faltasTri3;
+  const situacaoCritica = totalFaltas >= 350;
+
+  const badgeEstado = document.getElementById("estadoFaltas");
+  const cardFaltas = document.getElementById("card-grafico-faltas");
+
+  if (badgeEstado && cardFaltas) {
+    if (situacaoCritica) {
+      badgeEstado.style.display = "inline-block";
+      cardFaltas.classList.add("grafico-card-perigo");
+    } else {
+      badgeEstado.style.display = "none";
+      cardFaltas.classList.remove("grafico-card-perigo");
+    }
+  }
+
+  const corBarraFaltas = situacaoCritica ? "#b91c1c" : "#7e22ce";
+
+  graficoFaltas = new Chart(canvas.getContext("2d"), {
+    type: "bar",
+    data: {
+      labels: ["1º Tri", "2º Tri", "3º Tri"],
+      datasets: [
+        {
+          label: "Faltas",
+          data: [faltasTri1, faltasTri2, faltasTri3],
+          backgroundColor: corBarraFaltas,
+          borderRadius: 6,
+          barPercentage: 0.55
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const qtd = ctx.parsed.y;
+              return `${ctx.label}: ${qtd} ${qtd === 1 ? "falta" : "faltas"}`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: {
+            precision: 0,
+            color: "#374151"
+          },
+          grid: { color: "#e5e7eb" }
+        },
+        x: {
+          ticks: { color: "#374151" },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+}
+
+// Orquestra a atualização dos três gráficos
+function atualizarGraficos() {
+  atualizarGraficoMedias();
+  atualizarGraficoEvolucao();
+  atualizarGraficoFaltas();
 }
 
 // Permite enviar o PIN pressionando Enter no campo
